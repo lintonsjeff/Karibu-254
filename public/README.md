@@ -1,0 +1,1 @@
+Karibu public assets
