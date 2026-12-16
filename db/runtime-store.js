@@ -18,8 +18,25 @@ function createRuntimeStore({ connectionString, ssl, PoolClass } = {}) {
 
   async function initialize(jsonPath, seedState) {
     lockClient = await pool.connect();
-    const lockResult = await lockClient.query('SELECT pg_try_advisory_lock($1) AS locked', [LOCK_ID]);
-    if (!lockResult.rows?.[0]?.locked) throw new Error('Another Karibu application instance already holds the database lock. v3.24 supports one app instance per database.');
+    // Render may briefly run the old and new deployment together. Wait for the
+    // previous process to release the single-writer lock instead of crashing
+    // immediately during that normal handover.
+    const lockDeadline = Date.now() + 120000;
+    let locked = false;
+    while (Date.now() < lockDeadline) {
+      const lockResult = await lockClient.query('SELECT pg_try_advisory_lock($1) AS locked', [LOCK_ID]);
+      if (lockResult.rows?.[0]?.locked) {
+        locked = true;
+        break;
+      }
+      console.log('Another Karibu instance still holds the database lock; retrying in 2 seconds.');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    if (!locked) {
+      lockClient.release();
+      lockClient = null;
+      throw new Error('Timed out waiting for the previous Karibu instance to release the database lock after 120 seconds.');
+    }
     // Apply idempotent relational schema before synchronizing live application state.
     const schemaPath = path.join(__dirname, 'schema.sql');
     await lockClient.query(fs.readFileSync(schemaPath, 'utf8'));
