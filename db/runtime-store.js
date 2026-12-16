@@ -23,11 +23,32 @@ function createRuntimeStore({ connectionString, ssl, PoolClass } = {}) {
     // immediately during that normal handover.
     const lockDeadline = Date.now() + 120000;
     let locked = false;
+    let lockHolderDiagnosed = false;
     while (Date.now() < lockDeadline) {
       const lockResult = await lockClient.query('SELECT pg_try_advisory_lock($1) AS locked', [LOCK_ID]);
       if (lockResult.rows?.[0]?.locked) {
         locked = true;
         break;
+      }
+      if (!lockHolderDiagnosed) {
+        lockHolderDiagnosed = true;
+        try {
+          const holders = await lockClient.query(
+            `SELECT a.pid, a.application_name, a.state, a.backend_start, a.state_change
+             FROM pg_locks l
+             JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE l.locktype = 'advisory'
+               AND l.granted
+               AND l.classid = 0
+               AND l.objid = $1::oid
+               AND l.objsubid = 1
+             LIMIT 5`,
+            [LOCK_ID]
+          );
+          console.warn('Karibu advisory-lock holder diagnostic:', JSON.stringify(holders.rows));
+        } catch (diagnosticError) {
+          console.warn('Could not inspect Karibu advisory-lock holder:', diagnosticError.message);
+        }
       }
       console.log('Another Karibu instance still holds the database lock; retrying in 2 seconds.');
       await new Promise(resolve => setTimeout(resolve, 2000));
