@@ -34,7 +34,7 @@ function project(state) {
   const sessions = arr(state,'sessions').map((s,i)=>{
     if(!s||!s.userId||!s.tokenHash||!userIds.has(text(s.userId))) return null;
     const expiry=Number(s.expiresAt); if(!Number.isFinite(expiry)||expiry<=0)return null;
-    return {id:`session_${text(s.userId)}_${i}_${text(s.tokenHash).slice(0,12)}`,user_id:text(s.userId),token_hash:text(s.tokenHash),expires_at:new Date(expiry),legacy_payload:s};
+    return {id:text(s.id)||`session_${text(s.userId)}_${i}_${text(s.tokenHash).slice(0,12)}`,user_id:text(s.userId),token_hash:text(s.tokenHash),expires_at:new Date(expiry),legacy_payload:s};
   }).filter(Boolean);
   return {users,businesses,businessProfiles,branches,listings,sessions};
 }
