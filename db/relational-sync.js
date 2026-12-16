@@ -11,9 +11,16 @@ async function syncCoreRelational(client, state) {
   for (const l of rows.listings) await upsert(`INSERT INTO listings(id,business_id,title,country_code,currency_code,legacy_payload) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(id) DO UPDATE SET business_id=EXCLUDED.business_id,title=EXCLUDED.title,country_code=EXCLUDED.country_code,currency_code=EXCLUDED.currency_code,legacy_payload=EXCLUDED.legacy_payload`, [l.id,l.business_id,l.title,l.country_code,l.currency_code,JSON.stringify(l.legacy_payload)]);
   for (const s of rows.sessions) await upsert(`INSERT INTO user_sessions(id,user_id,token_hash,expires_at,legacy_payload) VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(id) DO UPDATE SET user_id=EXCLUDED.user_id,token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,legacy_payload=EXCLUDED.legacy_payload`, [s.id,s.user_id,s.token_hash,s.expires_at,JSON.stringify(s.legacy_payload)]);
   // Remove stale projected rows only; the JSONB document remains the source of truth.
-  for (const [table, ids] of [['business_branches', rows.branches.map(x=>x.id)], ['business_profiles', rows.businessProfiles.map(x=>x.business_id)], ['user_sessions', rows.sessions.map(x=>x.id)], ['listings', rows.listings.map(x=>x.id)], ['businesses', rows.businesses.map(x=>x.id)], ['users', rows.users.map(x=>x.id)]]) {
-    await client.query(`DELETE FROM ${table} WHERE NOT (id = ANY($1::text[]))`, [ids]);
-  }
+  for (const [table, column, ids] of [
+  ['business_branches', 'id', rows.branches.map(x=>x.id)],
+  ['business_profiles', 'business_id', rows.businessProfiles.map(x=>x.business_id)],
+  ['user_sessions', 'id', rows.sessions.map(x=>x.id)],
+  ['listings', 'id', rows.listings.map(x=>x.id)],
+  ['businesses', 'id', rows.businesses.map(x=>x.id)],
+  ['users', 'id', rows.users.map(x=>x.id)]
+]) {
+  await client.query(`DELETE FROM ${table} WHERE NOT (${column} = ANY($1::text[]))`, [ids]);
+}
   await client.query(`INSERT INTO schema_migrations(version) VALUES('00326_live_relational_projection') ON CONFLICT(version) DO NOTHING`);
   return { users: rows.users.length, businesses: rows.businesses.length, businessProfiles: rows.businessProfiles.length, branches: rows.branches.length, listings: rows.listings.length, sessions: rows.sessions.length };
 }
